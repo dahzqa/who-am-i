@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="who am i? — веб-синтезатор из четырёх мелодий и движущихся слов.">
+  <meta name="description" content="who am i? — веб-синтезатор с четырьмя звуковыми дорожками и эффектами.">
   <title>who am i?</title>
   <link rel="preload" href="assets/helvetica-regular.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="css/style.css">
@@ -24,7 +24,7 @@
         <path style="--letter:6" d="M923.578 435.25H932.906V445H923.578V435.25ZM907.781 397.703C907.781 390.953 909.688 385.531 913.5 381.438C917.312 377.312 922.547 375.25 929.203 375.25C935.359 375.25 940.281 377.016 943.969 380.547C947.688 384.047 949.547 388.531 949.547 394C949.547 397.312 948.859 400 947.484 402.062C946.141 404.125 943.406 407.156 939.281 411.156C936.281 414.062 934.328 416.531 933.422 418.562C932.547 420.562 932.109 423.531 932.109 427.469H923.766C923.766 423 924.297 419.406 925.359 416.688C926.422 413.938 928.75 410.797 932.344 407.266L936.094 403.562C937.219 402.5 938.125 401.391 938.812 400.234C940.062 398.203 940.688 396.094 940.688 393.906C940.688 390.844 939.766 388.188 937.922 385.938C936.109 383.688 933.094 382.562 928.875 382.562C923.656 382.562 920.047 384.5 918.047 388.375C916.922 390.531 916.281 393.641 916.125 397.703H907.781Z"/>
       </svg>
     </h1>
-    <div class="word-field" role="group" aria-label="Звуки слов"></div>
+    <div class="word-field" role="group" aria-label="Эффекты"></div>
     <section class="panel melody" aria-label="Мелодия"></section>
     <section class="panel bass" aria-label="Бас"></section>
     <section class="panel xy" aria-label="Стерео и модуляция">
@@ -35,7 +35,7 @@
     </section>
     <section class="panel texture" aria-label="Подложка и дополнительные звуки"></section>
     <section class="panel beat" aria-label="Бит"></section>
-    <p class="sr-only" role="status" id="status"></p>
+    <p role="status" id="status" hidden></p>
   </main>
 </body>
 </html>

@@ -14,7 +14,11 @@ class Synth {
     };
     this.patterns = new Map();
     this.colors = new Map();
-    this.words = new Set();
+    this.effects = new Set();
+    this.running = false;
+    this.variation = null;
+    this.automationStart = 0;
+    this.shiftBassAccent = false;
     this.step = 0;
     this.timer = null;
   }
@@ -62,10 +66,22 @@ class Synth {
       beat: this.beatTone,
       texture: this.textureGain,
     };
-    this.melodyGain.connect(this.input);
-    this.connect([this.bassTone, this.bassGain, this.input]);
+    const melodyPan = ctx.createStereoPanner();
+    melodyPan.pan.value = .24;
+    const bassComp = ctx.createDynamicsCompressor();
+    bassComp.threshold.value = -22;
+    bassComp.ratio.value = 2.5;
+    this.bassSweep = ctx.createConstantSource();
+    this.bassSweep.offset.value = 0;
+    this.bassSweep.connect(this.bassTone.frequency);
+    this.bassSweep.start();
+    const texturePan = ctx.createStereoPanner();
+    texturePan.pan.value = -.24;
+    this.textureMotion = this.gain(1);
+    this.connect([this.melodyGain, melodyPan, this.input]);
+    this.connect([this.bassTone, bassComp, this.bassGain, this.input]);
     this.connect([this.beatTone, this.beatGain, this.input]);
-    this.textureGain.connect(this.input);
+    this.connect([this.textureGain, this.textureMotion, texturePan, this.input]);
 
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -13;
@@ -74,22 +90,15 @@ class Synth {
     comp.attack.value = .009;
     comp.release.value = .22;
     const sum = this.filter("highpass", 28);
-    this.connect([this.input, sum, comp, this.gain(.77), ctx.destination]);
+    this.master = this.gain(0);
+    this.connect([this.input, sum, comp, this.master, ctx.destination]);
 
     const ambience = this.filter("highpass", 310);
     this.input.connect(ambience);
-    const echo = ctx.createDelay(1);
-    this.echo = echo;
-    echo.delayTime.value = .31;
-    const echoTone = this.filter("lowpass", 2210);
-    const echoPan = ctx.createStereoPanner();
-    echoPan.pan.value = -.20;
-    this.connect([ambience, this.gain(.086), echo, echoTone, echoPan, sum]);
-    this.connect([echoTone, this.gain(.24), echo]);
-
     const room = ctx.createConvolver();
     room.buffer = this.impulse();
     this.connect([ambience, this.gain(.17), room, sum]);
+    this.connect([texturePan, this.gain(.18), room]);
     this.beatRoomSend = this.gain(0);
     this.connect([this.beatGain, this.filter("highpass", 500), this.beatRoomSend, room]);
 
@@ -139,7 +148,6 @@ class Synth {
     param.setTargetAtTime(value, this.ctx.currentTime, time);
   }
 
-  get active() { return this.patterns.size > 0 || this.colors.size > 0 || this.words.size > 0; }
   get beat() { return 60 / (BPM + 39 * this.settings.tempo); }
 
   updateGraph() {
@@ -155,7 +163,6 @@ class Synth {
     this.smooth(this.textureGain.gain, .68 + .55 * s.textureLevel);
     this.smooth(this.stereo.offset, .31 + .59 * s.width);
     this.smooth(this.pitchDepth.gain, 1.15 + 24 * s.drift);
-    this.smooth(this.echo.delayTime, this.beat * .75, .075);
   }
 
   set(name, value) {
@@ -172,10 +179,10 @@ class Synth {
   setPattern(track, index) {
     const previous = this.patterns.get(track);
     if ((previous?.index ?? null) === index) return;
+    if (track === "melody") this.variation = null;
     if (previous) this.fadeOut(previous.output);
     if (index === null) this.patterns.delete(track);
     else this.patterns.set(track, { index, output: this.voiceBus(this.trackInputs[track]) });
-    this.syncClock();
   }
 
   fadeOut(output) {
@@ -199,34 +206,68 @@ class Synth {
     for (const color of indices) {
       if (!this.colors.has(color)) this.colors.set(color, this.voiceBus(this.textureGain));
     }
-    this.syncClock();
   }
 
-  setWord(index, enabled) {
-    if (enabled) {
-      this.words.add(index);
-      const bar = Math.floor(Math.max(0, this.step - 1) / STEPS_PER_BAR);
-      this.wordSound(index, this.ctx.currentTime + .019, HARMONY[bar % HARMONY.length], .139, true);
-    } else {
-      this.words.delete(index);
+  resetMotion(param, value) {
+    const now = this.ctx.currentTime;
+    param.cancelAndHoldAtTime(now);
+    param.setTargetAtTime(value, now, .045);
+  }
+
+  setEffect(effect, enabled) {
+    if (enabled) this.effects.add(effect);
+    else this.effects.delete(effect);
+
+    if (effect === "inventor") this.variation = null;
+    if (effect === "creator") {
+      this.automationStart = Math.ceil(this.step / STEPS_PER_BAR) * STEPS_PER_BAR;
+      if (!enabled && this.ctx) {
+        this.resetMotion(this.bassSweep.offset, 0);
+        this.resetMotion(this.textureMotion.gain, 1);
+      }
     }
-    this.syncClock();
   }
 
-  syncClock() {
-    if (this.active && this.timer === null) {
+  setRunning(running) {
+    if (this.running === running) return;
+    this.running = running;
+    this.resetMotion(this.master.gain, running ? .77 : 0);
+    if (running) {
       this.nextAt = this.ctx.currentTime + .024;
       this.timer = window.setInterval(() => this.tick(), 24);
       this.tick();
-    } else if (!this.active && this.timer !== null) {
-      window.clearInterval(this.timer);
-      this.timer = null;
-      this.step = 0;
+      return;
     }
+
+    window.clearInterval(this.timer);
+    this.timer = null;
+    this.step = 0;
+    this.variation = null;
+    this.automationStart = 0;
+    this.shiftBassAccent = false;
+    this.resetMotion(this.bassSweep.offset, 0);
+    this.resetMotion(this.textureMotion.gain, 1);
+  }
+
+  ramp(param, target, at, length) {
+    param.cancelAndHoldAtTime(at);
+    param.linearRampToValueAtTime(target, at + length);
+  }
+
+  varyMelody(notes, pattern, bar, pitches) {
+    if (!notes.length) return null;
+    const [position, pitch] = notes[Math.floor(Math.random() * notes.length)];
+    const alternatives = pitches.flatMap(note => [note - 12, note, note + 12])
+      .filter(note => note !== pitch && Math.abs(note - pitch) <= 7);
+    return {
+      position, pattern, bar,
+      pitch: alternatives.length && Math.random() >= .27
+        ? alternatives[Math.floor(Math.random() * alternatives.length)] : null,
+    };
   }
 
   tick() {
-    if (!this.active || this.ctx.state !== "running") return;
+    if (!this.running || this.ctx.state !== "running") return;
     const now = this.ctx.currentTime;
     if (this.nextAt < now - .08) this.nextAt = now + .014;
     while (this.nextAt < now + .084) {
@@ -243,21 +284,59 @@ class Synth {
     const bar = Math.floor(step / STEPS_PER_BAR) % HARMONY.length;
     const chord = HARMONY[bar];
 
+    if (pos === 0) this.shiftBassAccent = this.effects.has("traveler");
+
+    let cycleBar = -1;
+    if (this.effects.has("creator") && step >= this.automationStart) {
+      const cycleLength = STEPS_PER_BAR * 4;
+      const cycleStep = (step - this.automationStart) % cycleLength;
+      cycleBar = Math.floor(cycleStep / STEPS_PER_BAR);
+      const progress = (cycleStep + 1) / cycleLength;
+      const amount = (1 - Math.cos(2 * Math.PI * progress)) / 2;
+      this.ramp(this.bassSweep.offset, 2550 * amount, at, length);
+      this.ramp(this.textureMotion.gain, 1 + .60 * amount, at, length);
+    }
+
     const melody = this.patterns.get("melody");
+    let melodySteps = [];
+    let variation = null;
     if (melody) {
       const phrase = MELODIES[melody.index];
-      const articulation = 1 + .85 * this.settings.melodyLength;
-      for (const [when, pitch, gate, accent] of phrase.bars[bar]) {
-        if (pos === when) this.note(phrase.patch, pitch, at, length * gate * articulation, .24 * accent,
-          when % 4 === 0 ? -.22 : .28, melody.output);
+      const notes = phrase.bars[bar];
+      melodySteps = notes.map(([position]) => position);
+      if (this.effects.has("dreamer")) {
+        const replyStep = STEPS_PER_BAR - 1;
+        melodySteps.push(replyStep);
+        if (pos === replyStep) {
+          this.note(phrase.patch, chord.notes[1] + 12, at, length * 1.2, .15, .32, melody.output);
+        }
       }
+      if (pos === 0 && this.effects.has("inventor")) {
+        this.variation = this.varyMelody(notes, melody.index, bar, chord.notes);
+      }
+      if (this.effects.has("inventor") && this.variation?.pattern === melody.index && this.variation.bar === bar) {
+        variation = this.variation;
+      }
+      const articulation = 1 + .85 * this.settings.melodyLength;
+      for (const [when, pitch, gate, accent] of notes) {
+        if (pos !== when) continue;
+        const actualPitch = variation?.position === when ? variation.pitch : pitch;
+        if (actualPitch !== null) this.note(phrase.patch, actualPitch, at, length * gate * articulation,
+          .24 * accent, when % 4 === 0 ? -.22 : .28, melody.output);
+      }
+    } else {
+      this.variation = null;
     }
+
+    this.onStep?.({ at, pos, melodySteps });
 
     const bass = this.patterns.get("bass");
     if (bass) {
       const pattern = BASS_PATTERNS[bass.index];
+      const lastStep = pattern.notes.at(-1)[0];
       for (const [when, interval, gate, accent] of pattern.notes) {
-        if (pos === when) this.note(pattern.patch, chord.bass + interval, at,
+        const playAt = this.shiftBassAccent && when === lastStep ? when - 1 : when;
+        if (pos === playAt) this.note(pattern.patch, chord.bass + interval, at,
           length * gate * (.75 + 1.10 * this.settings.bassLength), .235 * accent, 0, bass.output);
       }
     }
@@ -266,15 +345,15 @@ class Synth {
     if (beat) this.playBeat(BEAT_PATTERNS[beat.index], pos, at, beat.output);
 
     const texture = this.patterns.get("texture");
-    if (texture) this.playTexture(texture, pos, at, length, chord);
+    if (texture) {
+      this.playTexture(texture, pos, at, length, chord);
+      if ((cycleBar === 1 || cycleBar === 2) && pos === STEPS_PER_BAR - 1) {
+        this.note("glass", chord.notes[4] + 12, at, length * 2.3, .11, -.48, texture.output);
+      }
+    }
 
     for (const [color, output] of this.colors) {
       this.playColor(color, output, pos, at, length, chord);
-    }
-    for (const word of this.words) {
-      if ((word * 11 + 3) % 32 === step % 32) {
-        this.wordSound(word, at, chord, .098 / Math.sqrt(this.words.size), false);
-      }
     }
   }
 
@@ -287,8 +366,11 @@ class Synth {
       this.noiseHit("bandpass", at, 1650, .115, .184, -.12, output);
       this.noiseHit("bandpass", at, 430, .073, .058, 0, output);
     }
-    const regularHat = pattern.hat.includes(pos);
-    if (regularHat || (density > .28 && pattern.extra.includes(pos))) {
+    const hatIndex = pattern.hat.indexOf(pos);
+    const regularHat = hatIndex !== -1;
+    const sparse = this.effects.has("sleepyhead");
+    if (sparse ? regularHat && hatIndex % 2 === 0
+      : regularHat || (density > .28 && pattern.extra.includes(pos))) {
       this.noiseHit("highpass", at, 3580, pos === 14 ? .073 : .043,
         regularHat ? .091 + .033 * density : .047, pos % 4 === 2 ? .42 : -.28, output);
     }
@@ -322,19 +404,6 @@ class Synth {
       this.note("pluck", notes[2], at, length * 1.6, .076, pos === 4 ? -.64 : .55, output);
     } else if (color === 3 && (pos === 3 || pos === 11 || (density > .47 && pos === 15))) {
       this.noiseHit("bandpass", at, 1250, .17, .112, pos === 3 ? -.55 : .65, output);
-    }
-  }
-
-  wordSound(index, at, { notes }, amount, gesture) {
-    const patch = WORDS[index][4];
-    const degree = (index * 3 + Math.floor(index / 5)) % notes.length;
-    const pitch = notes[degree] + (patch === "glass" ? 12 : 0) - (patch === "haze" ? 12 : 0);
-    const pan = ((index % 7) - 3) / 3;
-    const duration = patch === "haze" ? .75 : patch === "ribbon" ? .37 : .18;
-    this.note(patch, pitch, at, duration, amount, pan);
-    if (gesture && ["glass", "keys", "ribbon"].includes(patch)) {
-      const response = notes[(degree + 2) % notes.length] + (patch === "glass" ? 12 : 0);
-      this.note(patch, response, at + .115, duration * .7, amount * .51, -pan);
     }
   }
 

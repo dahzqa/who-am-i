@@ -293,3 +293,46 @@ button:focus-visible, input:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .project-title path { animation: none; }
 }
+
+.word {
+  min-width: clamp(104px, 11vw, 174px);
+  padding: .42em .6em .47em;
+  text-align: left;
+  font-size: clamp(17px, 2.45vw, 38px);
+}
+
+.sequence {
+  position: absolute;
+  inset: auto 8% 5%;
+  height: clamp(8px, 1.5vh, 14px);
+  pointer-events: none;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+}
+
+.sequence i {
+  border: 1px solid rgb(0 0 0 / 45%);
+  background: rgb(255 255 255 / 70%);
+}
+
+.sequence i[data-note] { background: var(--blue); }
+.sequence i[data-current] { outline: 1px solid var(--ink); outline-offset: 1px; }
+
+#status {
+  position: fixed;
+  inset: auto auto max(16px, env(safe-area-inset-bottom)) 16px;
+  max-width: calc(100vw - 32px);
+  z-index: 5;
+  margin: 0;
+  padding: .5em .75em;
+  font-size: clamp(12px, 1.15vw, 15px);
+  background: var(--white);
+  pointer-events: none;
+}
+
+@media (max-aspect-ratio: 5/4) {
+  .word { font-size: clamp(17px, 4vw, 30px); }
+}
+

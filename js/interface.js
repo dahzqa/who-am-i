@@ -8,14 +8,27 @@ const compact = matchMedia("(max-aspect-ratio: 5/4)");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const adjustmentKeys = ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown"];
 
-async function play(change) {
+function hasSelectedSound() {
+  return selectedColors.length > 0 || Object.values(patternSelection).some(index => index !== null);
+}
+
+async function syncPlayback() {
   try {
-    await synth.unlock();
-    change();
-    status.textContent = "";
+    if (hasSelectedSound() && synth.ctx?.state !== "running") await synth.unlock();
+    if (!synth.ctx) return;
+    for (const [track, index] of Object.entries(patternSelection)) synth.setPattern(track, index);
+    synth.setColors(selectedColors);
+    const running = hasSelectedSound();
+    synth.setRunning(running);
+    status.hidden = true;
+    if (!running) {
+      window.clearTimeout(visualTimer);
+      drawPlayback();
+    }
   } catch (error) {
     console.error(error);
-    status.textContent = "Не удалось запустить звук в этом браузере.";
+    status.textContent = "не удалось запустить звук. попробуй ещё раз.";
+    status.hidden = false;
   }
 }
 
@@ -24,6 +37,35 @@ const panelData = {
   bass: [889, 29, 552, 268],
   texture: [609, 493, 252, 301],
   beat: [889, 524, 552, 270],
+};
+
+const panels = Object.fromEntries(Object.keys(panelData).map(track => [track, document.querySelector("." + track)]));
+const patternSelection = { melody: null, bass: null, texture: null, beat: null };
+
+const sequence = document.createElement("div");
+sequence.className = "sequence";
+sequence.setAttribute("aria-label", "Шаги мелодии");
+sequence.setAttribute("role", "img");
+const stepLights = Array.from({ length: STEPS_PER_BAR }, () => {
+  const light = document.createElement("i");
+  sequence.append(light);
+  return light;
+});
+panels.melody.append(sequence);
+
+let visualTimer;
+function drawPlayback({ pos = -1, melodySteps = [] } = {}) {
+  stepLights.forEach((light, index) => {
+    light.toggleAttribute("data-note", melodySteps.includes(index));
+    light.toggleAttribute("data-current", index === pos);
+  });
+}
+
+synth.onStep = step => {
+  window.clearTimeout(visualTimer);
+  visualTimer = window.setTimeout(() => {
+    if (synth.running) drawPlayback(step);
+  }, Math.max(0, (step.at - synth.ctx.currentTime) * 1000));
 };
 
 function placeInPanel(element, panel, x, y, length) {
@@ -112,12 +154,11 @@ function markSelection(buttons, selected) {
 }
 
 function patternChoices(panel, label, color, points, names) {
-  let selected = null;
   const buttons = choices(panel, label, color, points, names, (index) => {
-    const next = index === selected ? null : index;
-    selected = next;
+    const next = index === patternSelection[panel] ? null : index;
+    patternSelection[panel] = next;
     markSelection(buttons, [next]);
-    play(() => { if (selected === next) synth.setPattern(panel, next); });
+    syncPlayback();
   });
 }
 
@@ -138,7 +179,7 @@ const textureButtons = choices("texture", "До двух дополнитель�
       : [...selectedColors.slice(-1), index];
     selectedColors = next;
     markSelection(textureButtons, next);
-    play(() => { if (selectedColors === next) synth.setColors(next); });
+    syncPlayback();
   });
 
 addFaders("melody", 632, 205, [
@@ -222,16 +263,17 @@ thumb.addEventListener("blur", () => {
 });
 movePad(0, 0);
 
-const words = WORDS.map(([text, x, y, color], index) => {
+const words = WORDS.map(({ text, label, x, y, color }) => {
   const button = document.createElement("button");
   const caption = document.createElement("span");
   caption.textContent = text;
+  caption.lang = "en";
   button.type = "button";
-  button.lang = "en";
   button.className = "word";
   button.style.setProperty("--word-bg", `var(--${color})`);
   if (color === "green" || color === "yellow") button.style.setProperty("--word-ink", "var(--ink)");
   button.setAttribute("aria-pressed", "false");
+  button.setAttribute("aria-description", label);
   button.append(caption);
   field.append(button);
 
@@ -246,13 +288,13 @@ const words = WORDS.map(([text, x, y, color], index) => {
     word.selected = selected;
     button.setAttribute("aria-pressed", String(selected));
     if (reduced.matches) paint(word);
-    play(() => { if (word.selected === selected) synth.setWord(index, selected); });
+    synth.setEffect(text, selected);
   });
   return word;
 });
 
 let geometry;
-const enlarged = 1.16;
+const enlarged = 1.08;
 
 function bounds(word, x, y) {
   const extraX = word.width * (enlarged - 1) / 2;
@@ -293,8 +335,8 @@ function measure() {
     const minY = margin + .08 * word.height;
     const maxX = Math.max(minX, fieldRect.width - margin - 1.08 * word.width);
     const maxY = Math.max(minY, fieldRect.height - margin - 1.08 * word.height);
-    const designX = mobile ? (word.svgX - 20) / 587 : word.svgX / 608;
-    const x = initial ? designX * geometry.width : word.x * geometry.width / old.width;
+    const designX = mobile ? (word.svgX > 250 ? .92 : .08) : word.svgX / 608;
+    const x = initial ? designX * (mobile ? maxX : geometry.width) : word.x * geometry.width / old.width;
     const y = initial ? word.svgY / 823 * geometry.height : word.y * geometry.height / old.height;
     word.x = clip(x, minX, maxX);
     word.y = clip(y, minY, maxY);
@@ -309,7 +351,8 @@ function canMove(word, x, y) {
   const box = bounds(word, x, y);
   return box.left >= geometry.margin && box.right <= geometry.width - geometry.margin
     && box.top >= geometry.margin && box.bottom <= geometry.height - geometry.margin
-    && !overlaps(box, geometry.obstacle);
+    && !overlaps(box, geometry.obstacle)
+    && !words.some(other => other !== word && overlaps(box, bounds(other, other.x, other.y)));
 }
 
 let previousTime = 0;
@@ -323,7 +366,7 @@ function animate(time) {
   for (const word of words) {
     const targetScale = word.selected ? enlarged : 1;
     word.scale += (targetScale - word.scale) * Math.min(dt * 12, 1);
-    if (!word.selected && focused !== word.button) {
+    if (!word.selected && focused !== word.button && !word.button.matches(":hover")) {
       word.nextTurn -= dt;
       if (word.nextTurn < 0) {
         word.heading += (Math.random() - .5) * 2.95;

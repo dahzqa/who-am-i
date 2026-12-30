@@ -107,17 +107,9 @@ const PATCHES = {
 };
 
 const WORDS = [
-  // text, SVG x, SVG y, color, sound family
-  ["manager", 73, 63, "blue", "glass"], ["analyst", 418, 58, "green", "keys"],
-  ["developer", 108, 141, "pink", "ribbon"], ["a sad person", 459, 160, "blue", "glass"],
-  ["sleepyhead", 207, 212, "purple", "haze"], ["helper", 70, 244, "yellow", "pluck"],
-  ["traveler", 343, 260, "yellow", "pluck"], ["artist", 139, 311, "green", "keys"],
-  ["technician", 443, 327, "purple", "haze"], ["dreamer", 259, 357, "blue", "glass"],
-  ["salesman", 70, 396, "pink", "ribbon"], ["creator", 418, 414, "pink", "ribbon"],
-  ["financier", 217, 442, "yellow", "pluck"], ["figure", 74, 531, "yellow", "pluck"],
-  ["builder", 199, 523, "purple", "haze"], ["assistant", 468, 523, "blue", "glass"],
-  ["architect", 312, 561, "green", "keys"], ["thinker", 130, 577, "pink", "ribbon"],
-  ["driver", 209, 637, "purple", "haze"], ["supervisor", 330, 653, "pink", "ribbon"],
-  ["teacher", 441, 719, "green", "keys"], ["coder", 94, 759, "yellow", "pluck"],
-  ["inventor", 237, 751, "blue", "glass"],
+  { text: "dreamer", label: "добавляет ответную ноту к мелодии в конце такта", color: "blue", x: 65, y: 145 },
+  { text: "sleepyhead", label: "убирает каждый второй хэт из рисунка бита", color: "purple", x: 330, y: 230 },
+  { text: "traveler", label: "со следующего такта сдвигает последний акцент баса на один шаг раньше", color: "yellow", x: 95, y: 375 },
+  { text: "inventor", label: "случайно меняет одну ноту или паузу в каждом такте мелодии", color: "green", x: 310, y: 525 },
+  { text: "creator", label: "плавно раскрывает бас, усиливает подложку и добавляет ей ответ в середине четырёхтактового цикла", color: "pink", x: 75, y: 670 },
 ];
