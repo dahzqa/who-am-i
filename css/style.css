@@ -336,3 +336,13 @@ button:focus-visible, input:focus-visible {
   .word { font-size: clamp(17px, 4vw, 30px); }
 }
 
+.word {
+  min-width: 0;
+  padding: 0;
+}
+
+.word span {
+  padding: 0;
+  transform: none;
+}
+
